@@ -74,14 +74,14 @@ impl BitcoinBlockHeader {
                 "Bitcoin header must be exactly 80 bytes".into(),
             ));
         }
-        let version = u32::from_le_bytes(raw[0..4].try_into().unwrap());
+        let version = read_u32_le(&raw[0..4])?;
         let mut prev_block = [0u8; 32];
         prev_block.copy_from_slice(&raw[4..36]);
         let mut merkle_root = [0u8; 32];
         merkle_root.copy_from_slice(&raw[36..68]);
-        let time = u32::from_le_bytes(raw[68..72].try_into().unwrap());
-        let bits = u32::from_le_bytes(raw[72..76].try_into().unwrap());
-        let nonce = u32::from_le_bytes(raw[76..80].try_into().unwrap());
+        let time = read_u32_le(&raw[68..72])?;
+        let bits = read_u32_le(&raw[72..76])?;
+        let nonce = read_u32_le(&raw[76..80])?;
         Ok(Self {
             version,
             prev_block,
@@ -91,6 +91,13 @@ impl BitcoinBlockHeader {
             nonce,
         })
     }
+}
+
+fn read_u32_le(slice: &[u8]) -> Result<u32, TnError> {
+    let arr: [u8; 4] = slice
+        .try_into()
+        .map_err(|_| TnError::Decode("Expected 4 bytes for u32 header field".into()))?;
+    Ok(u32::from_le_bytes(arr))
 }
 
 /// Self-contained OpenTimestamps proof linking a checkpoint root to a Bitcoin block.

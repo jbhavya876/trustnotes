@@ -287,11 +287,18 @@ impl DaemonServer {
         send_cbor(&mut stream, &resp)
     }
 
+    fn lock_vault(&self) -> Result<std::sync::MutexGuard<'_, Option<Vault>>, &'static str> {
+        self.vault.lock().map_err(|_| "Vault state lock poisoned")
+    }
+
     fn dispatch_command(&self, cmd: IpcCommand) -> IpcResponse {
         match cmd {
             IpcCommand::Ping => IpcResponse::Ok(IpcPayload::Pong),
             IpcCommand::Status => {
-                let guard = self.vault.lock().unwrap();
+                let guard = match self.lock_vault() {
+                    Ok(g) => g,
+                    Err(msg) => return IpcResponse::Err(msg.into()),
+                };
                 match &*guard {
                     Some(v) => {
                         let active = v.list_notes(false).map(|l| l.len()).unwrap_or(0);
@@ -311,7 +318,10 @@ impl DaemonServer {
                 }
             }
             IpcCommand::ListNotes { include_trashed } => {
-                let guard = self.vault.lock().unwrap();
+                let guard = match self.lock_vault() {
+                    Ok(g) => g,
+                    Err(msg) => return IpcResponse::Err(msg.into()),
+                };
                 match &*guard {
                     Some(v) => match v.list_notes(include_trashed) {
                         Ok(notes) => IpcResponse::Ok(IpcPayload::NoteList(notes)),
@@ -321,7 +331,10 @@ impl DaemonServer {
                 }
             }
             IpcCommand::GetNote { object_id } => {
-                let guard = self.vault.lock().unwrap();
+                let guard = match self.lock_vault() {
+                    Ok(g) => g,
+                    Err(msg) => return IpcResponse::Err(msg.into()),
+                };
                 match &*guard {
                     Some(v) => match v.get_note(object_id) {
                         Ok(note) => IpcResponse::Ok(IpcPayload::Note(note)),
@@ -336,7 +349,10 @@ impl DaemonServer {
                 tags,
                 notebook_id,
             } => {
-                let mut guard = self.vault.lock().unwrap();
+                let mut guard = match self.lock_vault() {
+                    Ok(g) => g,
+                    Err(msg) => return IpcResponse::Err(msg.into()),
+                };
                 match &mut *guard {
                     Some(v) => match v.new_note(&title, &body_md, tags, notebook_id) {
                         Ok(id) => IpcResponse::Ok(IpcPayload::NoteCreated(id)),
@@ -351,7 +367,10 @@ impl DaemonServer {
                 body_md,
                 tags,
             } => {
-                let mut guard = self.vault.lock().unwrap();
+                let mut guard = match self.lock_vault() {
+                    Ok(g) => g,
+                    Err(msg) => return IpcResponse::Err(msg.into()),
+                };
                 match &mut *guard {
                     Some(v) => match v.edit_note(object_id, &title, &body_md, tags) {
                         Ok(op_id) => IpcResponse::Ok(IpcPayload::NoteUpdated(op_id)),
@@ -361,7 +380,10 @@ impl DaemonServer {
                 }
             }
             IpcCommand::DeleteNote { object_id } => {
-                let mut guard = self.vault.lock().unwrap();
+                let mut guard = match self.lock_vault() {
+                    Ok(g) => g,
+                    Err(msg) => return IpcResponse::Err(msg.into()),
+                };
                 match &mut *guard {
                     Some(v) => match v.delete_note(object_id) {
                         Ok(op_id) => IpcResponse::Ok(IpcPayload::NoteDeleted(op_id)),
@@ -371,7 +393,10 @@ impl DaemonServer {
                 }
             }
             IpcCommand::ShredNote { object_id } => {
-                let mut guard = self.vault.lock().unwrap();
+                let mut guard = match self.lock_vault() {
+                    Ok(g) => g,
+                    Err(msg) => return IpcResponse::Err(msg.into()),
+                };
                 match &mut *guard {
                     Some(v) => match v.shred_note(object_id) {
                         Ok(op_id) => IpcResponse::Ok(IpcPayload::NoteDeleted(op_id)),
@@ -381,7 +406,10 @@ impl DaemonServer {
                 }
             }
             IpcCommand::Search { query } => {
-                let guard = self.vault.lock().unwrap();
+                let guard = match self.lock_vault() {
+                    Ok(g) => g,
+                    Err(msg) => return IpcResponse::Err(msg.into()),
+                };
                 match &*guard {
                     Some(v) => match v.search(&query) {
                         Ok(notes) => IpcResponse::Ok(IpcPayload::NoteList(notes)),
@@ -391,7 +419,10 @@ impl DaemonServer {
                 }
             }
             IpcCommand::RotateKey => {
-                let mut guard = self.vault.lock().unwrap();
+                let mut guard = match self.lock_vault() {
+                    Ok(g) => g,
+                    Err(msg) => return IpcResponse::Err(msg.into()),
+                };
                 match &mut *guard {
                     Some(v) => {
                         let now_ms = Hlc::current_physical_ms();
@@ -409,7 +440,10 @@ impl DaemonServer {
                 }
             }
             IpcCommand::VerifyLocal => {
-                let guard = self.vault.lock().unwrap();
+                let guard = match self.lock_vault() {
+                    Ok(g) => g,
+                    Err(msg) => return IpcResponse::Err(msg.into()),
+                };
                 match &*guard {
                     Some(v) => match v.verify_local() {
                         Ok(report) => IpcResponse::Ok(IpcPayload::Verification(report)),
@@ -419,12 +453,18 @@ impl DaemonServer {
                 }
             }
             IpcCommand::Lock => {
-                let mut guard = self.vault.lock().unwrap();
+                let mut guard = match self.lock_vault() {
+                    Ok(g) => g,
+                    Err(msg) => return IpcResponse::Err(msg.into()),
+                };
                 *guard = None;
                 IpcResponse::Ok(IpcPayload::Locked)
             }
             IpcCommand::Unlock { passphrase } => {
-                let mut guard = self.vault.lock().unwrap();
+                let mut guard = match self.lock_vault() {
+                    Ok(g) => g,
+                    Err(msg) => return IpcResponse::Err(msg.into()),
+                };
                 match Vault::open(&self.db_path, passphrase.as_deref()) {
                     Ok(opened) => {
                         *guard = Some(opened);

@@ -16,67 +16,52 @@ use crate::labels::{
 
 /// Generic HKDF-SHA-256 derivation of a 32-byte key.
 ///
-/// # Panics
-/// Panics only if HKDF expansion fails (cannot happen for 32-byte output).
-#[must_use]
-pub fn derive_hkdf_sha256(ikm: &[u8], salt: Option<&[u8]>, info: &[u8]) -> [u8; 32] {
+/// # Errors
+/// Returns `TnError::Internal` if HKDF expansion fails.
+pub fn derive_hkdf_sha256(
+    ikm: &[u8],
+    salt: Option<&[u8]>,
+    info: &[u8],
+) -> Result<[u8; 32], TnError> {
     let hk = Hkdf::<Sha256>::new(salt, ikm);
     let mut okm = [0u8; 32];
     hk.expand(info, &mut okm)
-        .expect("32 bytes is valid length for HKDF-SHA256");
-    okm
+        .map_err(|e| TnError::Internal(format!("HKDF-SHA256 expand failed: {e}")))?;
+    Ok(okm)
 }
 
 /// Derives the Account Root (AR) from the 256-bit Recovery Key (RK).
 ///
-/// # Panics
-/// Panics only if HKDF expansion fails (which cannot occur for 32-byte OKM).
-#[must_use]
-pub fn derive_account_root(rk: &RecoveryKey) -> AccountRoot {
-    let hk = Hkdf::<Sha256>::new(None, rk.expose_bytes());
-    let mut okm = [0u8; 32];
-    hk.expand(LABEL_ACCOUNT_ROOT.as_bytes(), &mut okm)
-        .expect("32 bytes is valid length for HKDF-SHA256");
-    AccountRoot::from_bytes(okm)
+/// # Errors
+/// Returns `TnError::Internal` if HKDF expansion fails.
+pub fn derive_account_root(rk: &RecoveryKey) -> Result<AccountRoot, TnError> {
+    let okm = derive_hkdf_sha256(rk.expose_bytes(), None, LABEL_ACCOUNT_ROOT.as_bytes())?;
+    Ok(AccountRoot::from_bytes(okm))
 }
 
 /// Derives the 32-byte seed for Account Identity Key (Ed25519) from AR.
 ///
-/// # Panics
-/// Panics only if HKDF expansion fails.
-#[must_use]
-pub fn derive_aik_ed_seed(ar: &AccountRoot) -> [u8; 32] {
-    let hk = Hkdf::<Sha256>::new(None, ar.expose_bytes());
-    let mut okm = [0u8; 32];
-    hk.expand(LABEL_IDENTITY_ED25519.as_bytes(), &mut okm)
-        .expect("32 bytes is valid length for HKDF-SHA256");
-    okm
+/// # Errors
+/// Returns `TnError::Internal` if HKDF expansion fails.
+pub fn derive_aik_ed_seed(ar: &AccountRoot) -> Result<[u8; 32], TnError> {
+    derive_hkdf_sha256(ar.expose_bytes(), None, LABEL_IDENTITY_ED25519.as_bytes())
 }
 
 /// Derives the 32-byte seed for Account Identity Key (ML-DSA-65) from AR.
 ///
-/// # Panics
-/// Panics only if HKDF expansion fails.
-#[must_use]
-pub fn derive_aik_pq_seed(ar: &AccountRoot) -> [u8; 32] {
-    let hk = Hkdf::<Sha256>::new(None, ar.expose_bytes());
-    let mut okm = [0u8; 32];
-    hk.expand(LABEL_IDENTITY_MLDSA65.as_bytes(), &mut okm)
-        .expect("32 bytes is valid length for HKDF-SHA256");
-    okm
+/// # Errors
+/// Returns `TnError::Internal` if HKDF expansion fails.
+pub fn derive_aik_pq_seed(ar: &AccountRoot) -> Result<[u8; 32], TnError> {
+    derive_hkdf_sha256(ar.expose_bytes(), None, LABEL_IDENTITY_MLDSA65.as_bytes())
 }
 
 /// Derives the Vault Key (VK) from AR.
 ///
-/// # Panics
-/// Panics only if HKDF expansion fails.
-#[must_use]
-pub fn derive_vault_key(ar: &AccountRoot) -> VaultKey {
-    let hk = Hkdf::<Sha256>::new(None, ar.expose_bytes());
-    let mut okm = [0u8; 32];
-    hk.expand(LABEL_VAULT_KEY.as_bytes(), &mut okm)
-        .expect("32 bytes is valid length for HKDF-SHA256");
-    VaultKey::from_bytes(okm)
+/// # Errors
+/// Returns `TnError::Internal` if HKDF expansion fails.
+pub fn derive_vault_key(ar: &AccountRoot) -> Result<VaultKey, TnError> {
+    let okm = derive_hkdf_sha256(ar.expose_bytes(), None, LABEL_VAULT_KEY.as_bytes())?;
+    Ok(VaultKey::from_bytes(okm))
 }
 
 /// Computes `account_id` from identity public keys: SHA-256("tn/v1/account-id" || `ed_pk` || `pq_pk`).
@@ -140,12 +125,12 @@ mod tests {
     #[test]
     fn test_kdf_deterministic() {
         let rk = RecoveryKey::from_bytes([42u8; 32]);
-        let ar1 = derive_account_root(&rk);
-        let ar2 = derive_account_root(&rk);
+        let ar1 = derive_account_root(&rk).unwrap();
+        let ar2 = derive_account_root(&rk).unwrap();
         assert_eq!(ar1.expose_bytes(), ar2.expose_bytes());
 
-        let vk1 = derive_vault_key(&ar1);
-        let vk2 = derive_vault_key(&ar2);
+        let vk1 = derive_vault_key(&ar1).unwrap();
+        let vk2 = derive_vault_key(&ar2).unwrap();
         assert_eq!(vk1.expose_bytes(), vk2.expose_bytes());
 
         assert_ne!(ar1.expose_bytes(), vk1.expose_bytes());

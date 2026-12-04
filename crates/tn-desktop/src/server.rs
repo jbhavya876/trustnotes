@@ -9,6 +9,7 @@
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use tn_core::ai::{AiBoundaryGuard, AiConsentToken, LocalhostAiProvider};
@@ -62,7 +63,7 @@ pub struct DesktopServerState {
 /// Embedded desktop HTTP server.
 pub struct DesktopServer {
     port: u16,
-    running: Arc<Mutex<bool>>,
+    running: Arc<AtomicBool>,
     state: Arc<DesktopServerState>,
 }
 
@@ -94,7 +95,7 @@ impl DesktopServer {
             last_checkpoint_root: [0x5A; 32],
         });
 
-        let running = Arc::new(Mutex::new(true));
+        let running = Arc::new(AtomicBool::new(true));
         let running_clone = Arc::clone(&running);
         let state_clone = Arc::clone(&state);
 
@@ -103,7 +104,7 @@ impl DesktopServer {
             .map_err(|e| TnError::Internal(format!("Failed to set non-blocking: {e}")))?;
 
         thread::spawn(move || {
-            while *running_clone.lock().unwrap() {
+            while running_clone.load(Ordering::SeqCst) {
                 match listener.accept() {
                     Ok((stream, _)) => {
                         let st = Arc::clone(&state_clone);
@@ -134,7 +135,7 @@ impl DesktopServer {
 
     /// Stops the server.
     pub fn stop(&self) {
-        *self.running.lock().unwrap() = false;
+        self.running.store(false, Ordering::SeqCst);
     }
 
     /// Returns shared state.
@@ -243,7 +244,18 @@ fn handle_http_connection(mut stream: TcpStream, state: &DesktopServerState) {
                         }
                     };
 
-                    let mut guard = state.ai_guard.lock().unwrap();
+                    let mut guard = match state.ai_guard.lock() {
+                        Ok(g) => g,
+                        Err(_) => {
+                            send_http_response(
+                                &mut stream,
+                                500,
+                                "application/json",
+                                b"{\"error\":\"AI guard state lock poisoned\"}",
+                            );
+                            return;
+                        }
+                    };
                     match guard.execute_completion(&req.prompt, note_id, &consent, 1005) {
                         Ok(completion) => {
                             let resp = AiCompleteResponse {

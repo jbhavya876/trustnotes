@@ -226,6 +226,54 @@ impl ServerDb {
         Ok(())
     }
 
+    /// Fetches the verifying keys for a registered active device.
+    ///
+    /// # Errors
+    /// Returns `TnError::RevokedDevice` if device is revoked, or `TnError::Internal` if unknown/corrupt.
+    pub fn get_device_verifying_keys(
+        &self,
+        device_id: &[u8; 32],
+    ) -> Result<tn_crypto::VerifyingKeys, TnError> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT account_id, cert, revoked_at_index FROM devices WHERE device_id = ?1")
+            .map_err(|e| TnError::Internal(e.to_string()))?;
+
+        let (account_bytes, cert_bytes, revoked): (Vec<u8>, Vec<u8>, Option<i64>) = stmt
+            .query_row(params![device_id.as_slice()], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })
+            .map_err(|e| TnError::Internal(format!("Device not found: {e}")))?;
+
+        if revoked.is_some() {
+            return Err(TnError::RevokedDevice);
+        }
+
+        if let Ok(cert) =
+            tn_types::cbor::decode_canonical::<tn_proto::DeviceCertificate>(&cert_bytes)
+        {
+            return Ok(cert.device_verifying_keys());
+        }
+
+        if let Ok(op) = tn_types::cbor::decode_canonical::<tn_oplog::Op>(&cert_bytes) {
+            if let Ok(cert) =
+                tn_types::cbor::decode_canonical::<tn_proto::DeviceCertificate>(&op.ct)
+            {
+                return Ok(cert.device_verifying_keys());
+            }
+        }
+
+        if account_bytes.len() == 32 {
+            let mut acc_id = [0u8; 32];
+            acc_id.copy_from_slice(&account_bytes);
+            return self.get_account_aik(&acc_id);
+        }
+
+        Err(TnError::Internal(
+            "Invalid account_id in devices row".into(),
+        ))
+    }
+
     /// Checks if a device is active (not revoked).
     pub fn is_device_active(&self, device_id: &[u8; 32]) -> Result<bool, TnError> {
         let mut stmt = self
@@ -324,7 +372,9 @@ impl ServerDb {
             let expected_cols: HashSet<&str> = allowlist
                 .iter()
                 .find(|(t, _)| *t == table.as_str())
-                .unwrap()
+                .ok_or_else(|| {
+                    TnError::Internal(format!("Table '{table}' missing from metadata allowlist!"))
+                })?
                 .1
                 .iter()
                 .copied()

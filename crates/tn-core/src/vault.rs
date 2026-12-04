@@ -93,11 +93,11 @@ impl Vault {
         let rk = RecoveryKey::from_bytes(entropy);
         let phrase = encode_recovery_key(&rk);
 
-        let ar = derive_account_root(&rk);
-        let vk = derive_vault_key(&ar);
+        let ar = derive_account_root(&rk)?;
+        let vk = derive_vault_key(&ar)?;
 
-        let ed_seed = derive_aik_ed_seed(&ar);
-        let pq_seed = derive_aik_pq_seed(&ar);
+        let ed_seed = derive_aik_ed_seed(&ar)?;
+        let pq_seed = derive_aik_pq_seed(&ar)?;
         let signing_keys = SigningKeys::from_seeds(&ed_seed, &pq_seed);
         let verifying_keys = signing_keys.verifying_keys();
 
@@ -766,8 +766,8 @@ impl Vault {
         let mut device_keys_map: HashMap<Id32, VerifyingKeys> = HashMap::new();
 
         // 0. Register known device verifying keys
-        let ed_seed = derive_aik_ed_seed(&self.account_root);
-        let pq_seed = derive_aik_pq_seed(&self.account_root);
+        let ed_seed = derive_aik_ed_seed(&self.account_root)?;
+        let pq_seed = derive_aik_pq_seed(&self.account_root)?;
         let aik_keys = SigningKeys::from_seeds(&ed_seed, &pq_seed);
         device_keys_map.insert(self.account_id, aik_keys.verifying_keys());
         device_keys_map.insert(self.device_id, self.signing_keys.verifying_keys());
@@ -861,11 +861,11 @@ impl Vault {
         let rk = decode_recovery_key(phrase)?;
         let storage = Storage::open(db_path)?;
 
-        let ar = derive_account_root(&rk);
-        let vk = derive_vault_key(&ar);
+        let ar = derive_account_root(&rk)?;
+        let vk = derive_vault_key(&ar)?;
 
-        let ed_seed = derive_aik_ed_seed(&ar);
-        let pq_seed = derive_aik_pq_seed(&ar);
+        let ed_seed = derive_aik_ed_seed(&ar)?;
+        let pq_seed = derive_aik_pq_seed(&ar)?;
         let signing_keys = SigningKeys::from_seeds(&ed_seed, &pq_seed);
         let verifying_keys = signing_keys.verifying_keys();
 
@@ -945,8 +945,8 @@ impl Vault {
         expires_at: Option<u64>,
     ) -> Result<(DeviceCertificate, Id32), TnError> {
         let now_ms = Hlc::current_physical_ms();
-        let ed_seed = derive_aik_ed_seed(&self.account_root);
-        let pq_seed = derive_aik_pq_seed(&self.account_root);
+        let ed_seed = derive_aik_ed_seed(&self.account_root)?;
+        let pq_seed = derive_aik_pq_seed(&self.account_root)?;
         let aik_keys = SigningKeys::from_seeds(&ed_seed, &pq_seed);
 
         let cert = DeviceCertificate::issue(
@@ -1086,11 +1086,11 @@ impl Vault {
         }
 
         let ar = AccountRoot::from_bytes(account_root_bytes);
-        let vk = derive_vault_key(&ar);
+        let vk = derive_vault_key(&ar)?;
 
         // Verify device certificate using AIK derived from AR
-        let ed_seed = derive_aik_ed_seed(&ar);
-        let pq_seed = derive_aik_pq_seed(&ar);
+        let ed_seed = derive_aik_ed_seed(&ar)?;
+        let pq_seed = derive_aik_pq_seed(&ar)?;
         let aik_keys = SigningKeys::from_seeds(&ed_seed, &pq_seed);
         device_cert.verify(&aik_keys.verifying_keys())?;
 
@@ -1419,8 +1419,8 @@ impl Vault {
     /// # Errors
     /// Returns `TnError` if entropy generation, signing, or storage update fails.
     pub fn rotate_account_key(&mut self, now_ms: u64) -> Result<(Op, Id32, String), TnError> {
-        let old_aik_ed_seed = derive_aik_ed_seed(&self.account_root);
-        let old_aik_pq_seed = derive_aik_pq_seed(&self.account_root);
+        let old_aik_ed_seed = derive_aik_ed_seed(&self.account_root)?;
+        let old_aik_pq_seed = derive_aik_pq_seed(&self.account_root)?;
         let old_aik_keys = SigningKeys::from_seeds(&old_aik_ed_seed, &old_aik_pq_seed);
 
         let mut entropy = [0u8; 32];
@@ -1429,11 +1429,11 @@ impl Vault {
         let new_rk = RecoveryKey::from_bytes(entropy);
         let phrase = encode_recovery_key(&new_rk);
 
-        let new_ar = derive_account_root(&new_rk);
-        let new_vk = derive_vault_key(&new_ar);
+        let new_ar = derive_account_root(&new_rk)?;
+        let new_vk = derive_vault_key(&new_ar)?;
 
-        let new_aik_ed_seed = derive_aik_ed_seed(&new_ar);
-        let new_aik_pq_seed = derive_aik_pq_seed(&new_ar);
+        let new_aik_ed_seed = derive_aik_ed_seed(&new_ar)?;
+        let new_aik_pq_seed = derive_aik_pq_seed(&new_ar)?;
         let new_aik_keys = SigningKeys::from_seeds(&new_aik_ed_seed, &new_aik_pq_seed);
 
         let payload =

@@ -3,7 +3,9 @@
 //! Unified server request handler dispatching `/v1/` routes.
 
 use rusqlite::params;
+use std::path::Path;
 use tn_crypto::{SigningKeys, VerifyingKeys};
+use tn_merkle::ConsistencyProof;
 use tn_oplog::Op;
 use tn_proto::{
     AccountHeadResp, AccountRegisterReq, AuthHeaders, ConsistencyProofResp, InclusionProofResp,
@@ -27,24 +29,49 @@ pub struct Server {
 }
 
 impl Server {
-    /// Creates a new in-memory Server instance for testing.
-    pub fn in_memory(origin: String) -> Result<Self, TnError> {
-        let db = ServerDb::in_memory()?;
-        let ed_seed = [42u8; 32];
-        let pq_seed = [43u8; 32];
-        let server_keys = SigningKeys::from_seeds(&ed_seed, &pq_seed);
-        let sequencer = Sequencer::new(SigningKeys::from_seeds(&ed_seed, &pq_seed));
-        let publisher =
-            EpochPublisher::new(SigningKeys::from_seeds(&ed_seed, &pq_seed), origin.clone());
+    /// Opens or creates a persistent `Server` backed by an on-disk SQLite database.
+    ///
+    /// # Errors
+    /// Returns `TnError::Internal` if opening or initializing SQLite fails.
+    pub fn open_with_seeds(
+        db_path: &Path,
+        origin: String,
+        ed_seed: &[u8; 32],
+        pq_seed: &[u8; 32],
+    ) -> Result<Self, TnError> {
+        let db = ServerDb::open(db_path)?;
+        Ok(Self::from_db_and_seeds(db, origin, ed_seed, pq_seed))
+    }
 
-        Ok(Self {
+    /// Wraps an existing `ServerDb` with deterministic signing seeds.
+    #[must_use]
+    pub fn from_db_and_seeds(
+        db: ServerDb,
+        origin: String,
+        ed_seed: &[u8; 32],
+        pq_seed: &[u8; 32],
+    ) -> Self {
+        let server_keys = SigningKeys::from_seeds(ed_seed, pq_seed);
+        let sequencer = Sequencer::new(SigningKeys::from_seeds(ed_seed, pq_seed));
+        let publisher =
+            EpochPublisher::new(SigningKeys::from_seeds(ed_seed, pq_seed), origin.clone());
+
+        Self {
             db,
             sequencer,
             publisher,
             server_keys,
             origin,
             latest_checkpoint: None,
-        })
+        }
+    }
+
+    /// Creates a new in-memory Server instance for testing.
+    pub fn in_memory(origin: String) -> Result<Self, TnError> {
+        let db = ServerDb::in_memory()?;
+        let ed_seed = [42u8; 32];
+        let pq_seed = [43u8; 32];
+        Ok(Self::from_db_and_seeds(db, origin, &ed_seed, &pq_seed))
     }
 
     /// Access to server verifying keys.
@@ -303,6 +330,30 @@ impl Server {
     #[must_use]
     pub fn get_checkpoint(&self) -> Option<&Checkpoint> {
         self.latest_checkpoint.as_ref()
+    }
+
+    /// Handles `GET /v1/log/proof/consistency?from=`.
+    ///
+    /// # Errors
+    /// Returns `TnError::Internal` if `from_size` exceeds current log size.
+    pub fn get_log_consistency_proof(&self, from_size: u64) -> Result<ConsistencyProof, TnError> {
+        self.publisher.consistency_proof(from_size)
+    }
+
+    /// Handles `POST /v1/ops` by resolving the registered device's verifying keys from DB.
+    ///
+    /// # Errors
+    /// Returns `TnError` if device lookup, authentication, or sequencing fails.
+    pub fn submit_ops_registered(
+        &mut self,
+        req: &OpSubmitReq,
+        headers: &AuthHeaders,
+        now_ms: u64,
+    ) -> Result<OpSubmitResp, TnError> {
+        let device_vk = self
+            .db
+            .get_device_verifying_keys(headers.device_id.as_bytes())?;
+        self.submit_ops(req, headers, &device_vk, now_ms)
     }
 
     /// Handles `GET /v1/server-info`.

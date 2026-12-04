@@ -111,13 +111,13 @@ crates/
 ### 1. Build and Run Tests
 ```bash
 # Clone the repository
-git clone git@github.com:jbhavya876/trustnotes.git
+git clone https://github.com/jbhavya876/trustnotes.git
 cd trustnotes
 
 # Verify compilation
 cargo check --workspace
 
-# Run all 164 unit, acceptance, chaos, and adversarial tests
+# Run all workspace unit, acceptance, chaos, and adversarial tests
 cargo test --workspace
 
 # Verify strict clippy compliance (0 warnings)
@@ -126,30 +126,39 @@ cargo clippy --workspace --all-targets -- -D warnings
 
 ### 2. Launch the Desktop Application
 ```bash
-# Starts embedded loopback server on 127.0.0.1:<port> with zero external dependencies
+# Starts embedded loopback server on 127.0.0.1:8080 with strict CSP
 cargo run -p tn-desktop
 ```
-Open your browser to the displayed URL (`http://127.0.0.1:<port>`) to access the notebook interface, write encrypted markdown notes, attach chunked files, inspect Merkle checkpoints, and export `.tnevidence` audit bundles.
+Open your browser to `http://127.0.0.1:8080` to access the notebook interface, inspect verification state, test the AI consent boundary, and export `.tnevidence` bundles.
 
-### 3. Command-Line Interface (`tn-cli`)
+### 3. Command-Line Interface (`tn`)
 ```bash
 # Initialize a new vault with 24-word recovery phrase
 cargo run -p tn-cli -- init --passphrase "my-secure-passphrase"
 
 # Create a note
-cargo run -p tn-cli -- note new --title "My Secret Note" --body "Encrypted note body"
+cargo run -p tn-cli -- new "My Secret Note" --body "Encrypted note body"
 
-# Run local and remote cryptographic verification
-cargo run -p tn-cli -- verify
+# Run local cryptographic integrity verification
+cargo run -p tn-cli -- verify --local
 
-# Export audit evidence package
-cargo run -p tn-cli -- export-evidence --output ./evidence.tnevidence
+# Export recorded audit evidence package (if misbehavior was observed)
+cargo run -p tn-cli -- evidence export --output ./evidence.tnevidence
 ```
 
-### 4. Independent Verification & Auditing
+### 4. Server, Witness & Independent Verification
 ```bash
-# Audit an exported evidence bundle completely offline
+# Start the sync & transparency log HTTP server (defaults to 127.0.0.1:8081)
+cargo run -p tn-server -- serve --bind 127.0.0.1:8081
+
+# Start an independent cosigning witness daemon (defaults to 127.0.0.1:8082)
+cargo run -p tn-witness -- serve --bind 127.0.0.1:8082
+
+# Audit an exported evidence bundle offline
 cargo run -p tn-monitor -- audit ./evidence.tnevidence
+
+# Run the active Byzantine adversary simulation demo
+cargo run -p tn-adversary -- --demo
 ```
 
 ---
@@ -157,16 +166,16 @@ cargo run -p tn-monitor -- audit ./evidence.tnevidence
 ## Formal Verification & Compliance
 
 - **Formal Protocol Model (TLA+)**: Located in [`docs/formal/epoch_witness.tla`](docs/formal/epoch_witness.tla), specifying rollback freedom, witness quorum consistency, and non-equivocation invariants.
-- **OWASP ASVS 4.0 & CWE Top 25**: Full verification matrix available in [`docs/COMPLIANCE.md`](docs/COMPLIANCE.md).
+- **OWASP ASVS 4.0 & CWE Top 25 (Self-Assessed)**: Control mapping in [`docs/COMPLIANCE.md`](docs/COMPLIANCE.md).
 - **Incident Runbooks**: Emergency recovery procedures for key compromises and disaster drills in [`docs/runbooks/`](docs/runbooks/).
 - **Software Bill of Materials (SBOM)**: CycloneDX 1.5 JSON SBOM in [`docs/sbom.json`](docs/sbom.json).
-- **Security Audit Reports**: Full Phase 1–6 audit artifacts in [`docs/audit/run-2/REPORT.md`](docs/audit/run-2/REPORT.md).
+- **Internal Security Self-Review**: Notes and remediated findings in [`docs/audit/run-2/REPORT.md`](docs/audit/run-2/REPORT.md) (author self-review; external third-party audit pending).
 
 ---
 
 ## Responsible Disclosure & Security
 
-TrustNotes enforces non-negotiable **Stop-Ship Conditions** detailed in [`docs/SECURITY.md`](docs/SECURITY.md). If you discover a vulnerability, please consult our security policy or email `security@alterblock.com`.
+TrustNotes enforces non-negotiable **Stop-Ship Conditions** detailed in [`docs/SECURITY.md`](docs/SECURITY.md). If you discover a vulnerability, please report it via [GitHub Private Vulnerability Reporting](https://github.com/jbhavya876/trustnotes/security/advisories/new) or see [`docs/SECURITY.md`](docs/SECURITY.md).
 
 ---
 

@@ -20,9 +20,9 @@ resolver = "2"
 [workspace.package]
 edition = "2021"
 version = "0.1.0"
-authors = ["Bhavya <bhavya@alterblock.com>"]
+authors = ["Bhavya Jain <jbhavya876@gmail.com>"]
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/alterblock/trustnotes"
+repository = "https://github.com/jbhavya876/trustnotes"
 rust-version = "1.70"
 
 [profile.release]

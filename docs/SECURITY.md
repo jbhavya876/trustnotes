@@ -1,6 +1,6 @@
 # Security Policy (SECURITY.md)
 
-Prepared for Bhavya (AlterBlock) · Version 1.0 · 31 October 2026
+Prepared by Bhavya Jain · Version 1.1 · 2026
 
 ---
 
@@ -17,8 +17,8 @@ Prepared for Bhavya (AlterBlock) · Version 1.0 · 31 October 2026
 
 We welcome security reviews from researchers, cryptographers, and engineers. If you discover a vulnerability or cryptographic defect in TrustNotes:
 
-1. **Email**: Send details to `security@alterblock.com` with subject `[TrustNotes Security Report]`.
-2. **PGP / Age Encryption**: Use the AlterBlock security team public key published at `https://alterblock.com/security.pub`.
+1. **GitHub Security Advisories (Preferred)**: Report vulnerabilities privately via [GitHub Private Vulnerability Reporting](https://github.com/jbhavya876/trustnotes/security/advisories/new).
+2. **Maintainer Email**: Send encrypted or plain details to `jbhavya876@gmail.com` with subject `[TrustNotes Security Report]`. (A dedicated security domain alias and PGP key will be linked once verified.)
 3. **Acknowledgment**: We acknowledge all reports within **48 hours**.
 4. **Resolution SLA**: Critical findings are triaged and patched within 14 days before any public disclosure.
 5. **Credit**: Researchers who follow responsible disclosure will be credited in release notes and on our hall of fame.

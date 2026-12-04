@@ -29,17 +29,23 @@ fn main() {
     println!("Indexed 20,000 notes in {elapsed:?}");
 
     let pid = std::process::id();
-    let output = Command::new("powershell")
+    let bytes: u64 = match Command::new("powershell")
         .args([
             "-NoProfile",
             "-Command",
             &format!("(Get-Process -Id {pid}).WorkingSet64"),
         ])
         .output()
-        .expect("failed to execute powershell");
-
-    let mem_str = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    let bytes: u64 = mem_str.parse().unwrap_or(0);
+    {
+        Ok(output) => String::from_utf8_lossy(&output.stdout)
+            .trim()
+            .parse()
+            .unwrap_or(0),
+        Err(e) => {
+            eprintln!("Warning: could not query WorkingSet64 via powershell: {e}");
+            0
+        }
+    };
     let mb = bytes as f64 / (1024.0 * 1024.0);
 
     println!("Process Working Set: {mb:.2} MB (Target Ceiling: < 300 MB)");

@@ -1,6 +1,6 @@
 # TrustNotes Cryptographic Specification
 
-Prepared for Bhavya (AlterBlock) · Version 1.0 · 31 October 2026
+Prepared by Bhavya Jain · Version 1.1 · 2026
 
 ---
 
@@ -18,7 +18,7 @@ TrustNotes strictly adheres to published standards and vetted, audited implement
 | Classical Signature | Ed25519 | RFC 8032 | Pure Ed25519 over context-prefixed canonical bytes. |
 | Post-Quantum Signature | ML-DSA-65 | FIPS 204 | Domain separation via native `ctx` parameter. |
 | Hybrid Signature Rule | Both must verify (AND) | Custom rule | Pair $(S_{ed}, S_{pq})$. Failure of either rejects immediately. Never OR. |
-| Key Encapsulation (KEM) | X-Wing (X25519 + ML-KEM-768) | draft-connolly-cfrg-xwing-02, RFC 9180 | Hybrid KEM inside HPKE for device enrollment and sharing. |
+| Key Encapsulation (KEM) | X-Wing (ML-KEM-768 + X25519) | draft-connolly-cfrg-xwing-kem | SHAKE256 32B->96B seed expansion and SHA3-256 combiner (`\.//^\`); seals enrollment payloads with XChaCha20-Poly1305. |
 | Network Transport | TLS 1.3 only | RFC 8446 | rustls backend. Hybrid X25519MLKEM768 enabled where supported. No TLS 1.2 fallback. |
 | Merkle Tree | RFC 9162 Hash Tree | RFC 9162 §2.1 | Leaf prefix `0x00`, interior node prefix `0x01`. Compatible with C2SP tlog ecosystem. |
 | Checkpoints & Logs | C2SP Signed Note | c2sp.org/tlog-checkpoint | `tlog-checkpoint`, `tlog-cosignature`, `tlog-witness`, `tlog-tiles`. |

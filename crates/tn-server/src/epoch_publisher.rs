@@ -121,6 +121,17 @@ impl EpochPublisher {
         checkpoint.cosignatures.push(cosig);
     }
 
+    /// Returns a global transparency log consistency proof from `from_size` to current head.
+    ///
+    /// # Errors
+    /// Returns `TnError::Internal` if `from_size` exceeds current log size.
+    pub fn consistency_proof(
+        &self,
+        from_size: u64,
+    ) -> Result<tn_merkle::ConsistencyProof, TnError> {
+        self.global_log.consistency_proof(from_size)
+    }
+
     /// Returns global log Merkle tree.
     #[must_use]
     pub fn global_log(&self) -> &MerkleTree {

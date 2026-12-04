@@ -9,12 +9,33 @@
 //! - Cosignature generation using witness Ed25519 key.
 
 use ed25519_dalek::{Signer, SigningKey};
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use tn_crypto::VerifyingKeys;
 use tn_merkle::{verify_consistency, ConsistencyProof, MerkleRoot};
 use tn_tlog::{Checkpoint, Cosignature};
 use tn_types::TnError;
+
+/// Witness node metadata exposed on `GET /v1/witness/info`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WitnessInfoResp {
+    /// SHA-256 key identifier of the witness Ed25519 public key.
+    pub witness_key_id: [u8; 32],
+    /// Raw Ed25519 public key bytes.
+    pub ed25519_pub: [u8; 32],
+}
+
+/// Canonical CBOR request payload accepted on `POST /v1/witness/cosign`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CosignRequest {
+    /// Expected server hybrid verifying keys.
+    pub server_vk: VerifyingKeys,
+    /// Candidate checkpoint to verify and cosign.
+    pub checkpoint: Checkpoint,
+    /// Optional RFC 9162 consistency proof from previous cosigned size.
+    pub consistency_proof: Option<ConsistencyProof>,
+}
 
 /// State tracked by a witness for a specific transparency log origin.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,6 +69,32 @@ impl Witness {
             signing_key,
             key_id,
             origins: HashMap::new(),
+        }
+    }
+
+    /// Generates a fresh Witness with an OS CSPRNG seed.
+    ///
+    /// # Errors
+    /// Returns `TnError::Internal` if entropy generation fails.
+    pub fn from_random() -> Result<Self, TnError> {
+        let mut seed = [0u8; 32];
+        getrandom::getrandom(&mut seed)
+            .map_err(|e| TnError::Internal(format!("Entropy failure: {e}")))?;
+        Ok(Self::new(&seed))
+    }
+
+    /// Returns tracked state for a log origin, if any.
+    #[must_use]
+    pub fn origin_state(&self, origin: &str) -> Option<&WitnessOriginState> {
+        self.origins.get(origin)
+    }
+
+    /// Returns witness metadata suitable for `/v1/witness/info`.
+    #[must_use]
+    pub fn info(&self) -> WitnessInfoResp {
+        WitnessInfoResp {
+            witness_key_id: self.key_id,
+            ed25519_pub: self.public_key_bytes(),
         }
     }
 

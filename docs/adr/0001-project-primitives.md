@@ -2,8 +2,8 @@
 
 - **Status**: Accepted
 - **Date**: 2026-10-31
-- **Deciders**: Bhavya (AlterBlock), AI Staff Engineer
-- **Consulted**: Cryptographic standards (RFC 8439, RFC 8032, FIPS 203, FIPS 204, draft-cfrg-xwing-02, RFC 9162)
+- **Deciders**: Bhavya Jain, AI Staff Engineer
+- **Consulted**: Cryptographic standards (RFC 8439, RFC 8032, FIPS 203, FIPS 204, draft-connolly-cfrg-xwing-kem, RFC 9162)
 
 ---
 
@@ -18,9 +18,9 @@ This ADR documents the verification of standards and crates as of Module M0 (Oct
 ## Decisions
 
 ### 1. Rust Stable Toolchain Version
-- **Verification**: Verified via `rustc --version` and active toolchain.
-- **Decision**: Pin toolchain to `1.98.1` in `rust-toolchain.toml`. Build with `--locked` in all environments.
-- **Rationale**: Stable compiler guarantees reproducibility and deterministic code generation.
+- **Verification**: Verified via `rustc --version` and CI workflow `.github/workflows/ci.yml`.
+- **Decision**: Use standard `stable` toolchain in CI via `dtolnay/rust-toolchain@stable` without hardcoding a host target triple, while pinning dependencies via `Cargo.lock`.
+- **Rationale**: Keeps builds portable across Linux CI and Windows local toolchains while preserving deterministic dependency resolution.
 
 ### 2. Symmetric Content AEAD: XChaCha20-Poly1305
 - **Verification**: Evaluated `chacha20poly1305` crate (RustCrypto).
@@ -33,9 +33,8 @@ This ADR documents the verification of standards and crates as of Module M0 (Oct
 - **Hybrid Rule**: Mandatory `AND` rule: both signatures must verify. Neither alone is sufficient.
 
 ### 4. Key Encapsulation (KEM): X-Wing
-- **Verification**: X-Wing (draft-connolly-cfrg-xwing-02) combines X25519 with ML-KEM-768 inside HPKE (RFC 9180).
-- **Decision**: Adopt RustCrypto `x-wing` / `hpke` crate with X-Wing KEM.
-- **Contingency**: If the standalone `x-wing` crate encounters API churn, use modular composition of `x25519-dalek` + `ml-kem = "0.2"` wrapped in our internal `tn-crypto::kem` abstraction.
+- **Verification**: X-Wing (`draft-connolly-cfrg-xwing-kem`) combines ML-KEM-768 (FIPS 203) with X25519 using `SHAKE256` seed expansion and `SHA3-256(ss_M || ss_X || ct_X || pk_X || 0x5c2e2f2f5e5c)`.
+- **Decision**: Compose `ml-kem = "0.3"` + `x25519-dalek = "3.0"` + `sha3 = "0.12"` + `shake = "0.1"` inside `tn-crypto::kem`, verified against the IETF draft Appendix C test vectors, and seal enrollment payloads under `XChaCha20-Poly1305` (`LABEL_DEVICE_ENROLLMENT`).
 
 ### 5. Strict Deterministic CBOR Codec
 - **Verification**: `ciborium` vs. `minicbor`.

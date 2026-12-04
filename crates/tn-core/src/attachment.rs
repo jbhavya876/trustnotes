@@ -33,8 +33,13 @@ pub struct EncryptedChunk {
 }
 
 /// Derives the 32-byte symmetric attachment key from a NoteKey.
-#[must_use]
-pub fn derive_attachment_key(note_key_bytes: &[u8; 32], attachment_id: &Id16) -> [u8; 32] {
+///
+/// # Errors
+/// Returns `TnError::Internal` if HKDF derivation fails.
+pub fn derive_attachment_key(
+    note_key_bytes: &[u8; 32],
+    attachment_id: &Id16,
+) -> Result<[u8; 32], TnError> {
     derive_hkdf_sha256(
         note_key_bytes,
         Some(attachment_id.as_bytes()),
@@ -79,7 +84,7 @@ pub fn seal_attachment_with_chunk_size(
         .map_err(|e| TnError::Internal(format!("Failed to generate attachment ID: {e}")))?;
     let attachment_id = Id16::from_bytes(id_bytes);
 
-    let attachment_key = derive_attachment_key(note_key_bytes, &attachment_id);
+    let attachment_key = derive_attachment_key(note_key_bytes, &attachment_id)?;
     let mut chunk_hashes = Vec::new();
     let mut encrypted_chunks = Vec::new();
 
@@ -138,7 +143,7 @@ pub fn open_attachment(
         return Err(TnError::AttachmentTampered);
     }
 
-    let attachment_key = derive_attachment_key(note_key_bytes, &manifest.id);
+    let attachment_key = derive_attachment_key(note_key_bytes, &manifest.id)?;
     let mut reassembled = Vec::with_capacity(manifest.total_size as usize);
 
     for (i, expected_hash) in manifest.chunk_hashes.iter().enumerate() {

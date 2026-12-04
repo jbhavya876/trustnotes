@@ -1,6 +1,6 @@
 # TrustNotes Protocol Specification (v1)
 
-Prepared for Bhavya (AlterBlock) · Version 1.0 · 31 October 2026
+Prepared by Bhavya Jain · Version 1.0 · 31 October 2026
 
 ---
 
