@@ -1,31 +1,30 @@
 /**
  * TrustNotes Desktop Client (v1.0)
- * Zero Remote Resources • Strict Local-First Cryptographic Verification
+ * Zero Remote Resources • Safe DOM Rendering (Zero innerHTML injection)
  */
 
 (function () {
   'use strict';
 
-  // State Management
   const state = {
     notes: [],
     activeNoteId: null,
-    filter: 'active', // 'active' | 'conflicted' | 'trashed'
+    filter: 'active',
     searchQuery: '',
     verificationStats: {
-      verifiedFinalCount: 0,
-      provisionalCount: 0,
-      lastCheckpointEpoch: 0,
-      lastCheckpointSize: 0,
-      lastCheckpointRoot: '0000000000000000000000000000000000000000000000000000000000000000',
-      otsStatus: 'Anchored at Block 867,420',
-      selfVerifyStatus: 'MATCH (Signed Release Log)'
-    },
-    aiReceipts: []
+      vault_mounted: false,
+      verified_final_count: 0,
+      provisional_count: 0,
+      last_checkpoint_epoch: 0,
+      last_checkpoint_size: 0,
+      last_checkpoint_root: '0000000000000000000000000000000000000000000000000000000000000000',
+      ots_status: 'Standby',
+      self_verify_status: 'Standby'
+    }
   };
 
-  // DOM Elements
   const elements = {
+    vaultModeLabel: document.getElementById('vault-mode-label'),
     notesList: document.getElementById('notes-list'),
     totalNotesCount: document.getElementById('total-notes-count'),
     searchInput: document.getElementById('search-input'),
@@ -38,7 +37,6 @@
     attachmentsList: document.getElementById('attachments-list'),
     badgeStatusText: document.getElementById('badge-status-text'),
 
-    // Modals
     btnVerificationPanel: document.getElementById('btn-verification-panel'),
     verificationDrawer: document.getElementById('verification-drawer'),
     btnCloseVerification: document.getElementById('btn-close-verification'),
@@ -62,12 +60,10 @@
     btnChooseB: document.getElementById('btn-choose-b'),
     btnMergeBoth: document.getElementById('btn-merge-both'),
 
-    // Actions
     btnNewNote: document.getElementById('btn-new-note'),
     btnSaveNote: document.getElementById('btn-save-note'),
     btnDeleteNote: document.getElementById('btn-delete-note'),
 
-    // Stats
     statVerifiedFinal: document.getElementById('stat-verified-final'),
     statProvisional: document.getElementById('stat-provisional'),
     verifyCheckpointEpoch: document.getElementById('verify-checkpoint-epoch'),
@@ -76,57 +72,116 @@
     verifyOtsStatus: document.getElementById('verify-ots-status'),
     verifySelfStatus: document.getElementById('verify-self-status'),
 
-    // Filters
     btnFilterActive: document.getElementById('btn-filter-active'),
     btnFilterConflicted: document.getElementById('btn-filter-conflicted'),
     btnFilterTrashed: document.getElementById('btn-filter-trashed')
   };
 
-  // Safe Markdown Renderer (Zero Remote Scripting, Escapes HTML)
-  function renderMarkdown(md) {
-    if (!md) return '';
-
-    // Step 1: Escape HTML to prevent XSS
-    let escaped = md
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;');
-
-    // Step 2: Code blocks
-    escaped = escaped.replace(/```([a-z]*)\n([\s\S]*?)```/g, '<pre><code>$2</code></pre>');
-
-    // Step 3: Inline code
-    escaped = escaped.replace(/`([^`]+)`/g, '<code>$1</code>');
-
-    // Step 4: Headings
-    escaped = escaped.replace(/^### (.*$)/gim, '<h3>$1</h3>');
-    escaped = escaped.replace(/^## (.*$)/gim, '<h2>$1</h2>');
-    escaped = escaped.replace(/^# (.*$)/gim, '<h1>$1</h1>');
-
-    // Step 5: Bold and Italic
-    escaped = escaped.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-    escaped = escaped.replace(/\*([^*]+)\*/g, '<em>$1</em>');
-
-    // Step 6: Lists
-    escaped = escaped.replace(/^\s*-\s+(.*$)/gim, '<li>$1</li>');
-    escaped = escaped.replace(/(<li>.*<\/li>)/s, '<ul>$1</ul>');
-
-    // Step 7: Paragraphs (separated by double newlines)
-    const lines = escaped.split(/\n\n+/);
-    return lines
-      .map(line => {
-        line = line.trim();
-        if (line.startsWith('<h') || line.startsWith('<pre') || line.startsWith('<ul')) {
-          return line;
+  function appendInlineMarkdown(parent, text) {
+    let i = 0;
+    while (i < text.length) {
+      if (text[i] === '`') {
+        const end = text.indexOf('`', i + 1);
+        if (end !== -1) {
+          const code = document.createElement('code');
+          code.textContent = text.slice(i + 1, end);
+          parent.appendChild(code);
+          i = end + 1;
+          continue;
         }
-        return `<p>${line.replace(/\n/g, '<br>')}</p>`;
-      })
-      .join('');
+      }
+      if (text.startsWith('**', i)) {
+        const end = text.indexOf('**', i + 2);
+        if (end !== -1) {
+          const strong = document.createElement('strong');
+          strong.textContent = text.slice(i + 2, end);
+          parent.appendChild(strong);
+          i = end + 2;
+          continue;
+        }
+      }
+      if (text[i] === '*') {
+        const end = text.indexOf('*', i + 1);
+        if (end !== -1) {
+          const em = document.createElement('em');
+          em.textContent = text.slice(i + 1, end);
+          parent.appendChild(em);
+          i = end + 1;
+          continue;
+        }
+      }
+      let next = text.length;
+      for (const marker of ['`', '*']) {
+        const idx = text.indexOf(marker, i + 1);
+        if (idx !== -1 && idx < next) next = idx;
+      }
+      parent.appendChild(document.createTextNode(text.slice(i, next)));
+      i = next;
+    }
   }
 
-  // API Client
+  function renderMarkdownToElement(container, md) {
+    container.replaceChildren();
+    if (!md) return;
+
+    const lines = md.split('\n');
+    let i = 0;
+    let activeList = null;
+
+    while (i < lines.length) {
+      const line = lines[i];
+      if (line.trim().startsWith('```')) {
+        activeList = null;
+        const codeLines = [];
+        i += 1;
+        while (i < lines.length && !lines[i].trim().startsWith('```')) {
+          codeLines.push(lines[i]);
+          i += 1;
+        }
+        const pre = document.createElement('pre');
+        const code = document.createElement('code');
+        code.textContent = codeLines.join('\n');
+        pre.appendChild(code);
+        container.appendChild(pre);
+        i += 1;
+        continue;
+      }
+
+      if (line.startsWith('### ')) {
+        activeList = null;
+        const h3 = document.createElement('h3');
+        appendInlineMarkdown(h3, line.slice(4));
+        container.appendChild(h3);
+      } else if (line.startsWith('## ')) {
+        activeList = null;
+        const h2 = document.createElement('h2');
+        appendInlineMarkdown(h2, line.slice(3));
+        container.appendChild(h2);
+      } else if (line.startsWith('# ')) {
+        activeList = null;
+        const h1 = document.createElement('h1');
+        appendInlineMarkdown(h1, line.slice(2));
+        container.appendChild(h1);
+      } else if (line.trimStart().startsWith('- ')) {
+        if (!activeList) {
+          activeList = document.createElement('ul');
+          container.appendChild(activeList);
+        }
+        const li = document.createElement('li');
+        appendInlineMarkdown(li, line.trimStart().slice(2));
+        activeList.appendChild(li);
+      } else if (line.trim() === '') {
+        activeList = null;
+      } else {
+        activeList = null;
+        const p = document.createElement('p');
+        appendInlineMarkdown(p, line);
+        container.appendChild(p);
+      }
+      i += 1;
+    }
+  }
+
   async function api(path, options = {}) {
     const res = await fetch(path, {
       ...options,
@@ -142,7 +197,6 @@
     return res.json();
   }
 
-  // Fetch Notes
   async function loadNotes() {
     try {
       const data = await api('/api/notes');
@@ -154,62 +208,32 @@
         selectNote(state.notes[0].object_id);
       }
     } catch (err) {
-      console.warn('Backend unavailable, running in local memory state:', err.message);
-      // Fallback local memory note for test environments
-      if (state.notes.length === 0) {
-        state.notes = [
-          {
-            object_id: '10000000000000000000000000000001',
-            title: 'Welcome to TrustNotes',
-            body_md: '# Welcome to TrustNotes\n\nYour notes are **end-to-end encrypted** under note-specific keys wrapped to your device vault.\n\n### Verifiable Guarantees\n- Every mutation is committed to a transparency log.\n- Witnessed by independent cosigners.\n- AI access is strictly guarded with affirmative consent.\n',
-            tags: ['welcome', 'cryptography'],
-            status: 'active',
-            updated_at: Date.now(),
-            attachments: [
-              {
-                id: '20000000000000000000000000000001',
-                filename: 'spec_v1.pdf',
-                mime_type: 'application/pdf',
-                total_size: 1048576,
-                chunk_size: 1048576,
-                chunk_hashes: ['e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855']
-              }
-            ]
-          }
-        ];
-        renderNotesList();
-        updateTotalCount();
-        selectNote(state.notes[0].object_id);
-      }
+      renderNotesList();
+      updateTotalCount();
     }
   }
 
-  // Fetch Verification Stats
   async function loadVerificationStats() {
     try {
       const stats = await api('/api/verification');
       state.verificationStats = stats;
       renderVerificationStats();
     } catch (err) {
-      // In offline/mock mode render current state stats
       renderVerificationStats();
     }
   }
 
-  // Render Notes Feed
   function renderNotesList() {
-    elements.notesList.innerHTML = '';
+    elements.notesList.replaceChildren();
 
     const query = state.searchQuery.toLowerCase();
     const filtered = state.notes.filter(note => {
-      // Status filter
       if (state.filter === 'active' && note.status !== 'active') return false;
       if (state.filter === 'conflicted' && note.status !== 'conflicted') return false;
       if (state.filter === 'trashed' && note.status !== 'trashed') return false;
 
-      // Search query
       if (query) {
-        const inTitle = note.title.toLowerCase().includes(query);
+        const inTitle = (note.title || '').toLowerCase().includes(query);
         const inBody = (note.body_md || '').toLowerCase().includes(query);
         const inTags = (note.tags || []).some(t => t.toLowerCase().includes(query));
         return inTitle || inBody || inTags;
@@ -218,7 +242,10 @@
     });
 
     if (filtered.length === 0) {
-      elements.notesList.innerHTML = '<div style="padding: 16px; color: var(--text-muted); text-align: center;">No notes found</div>';
+      const empty = document.createElement('div');
+      empty.className = 'notes-empty-notice';
+      empty.textContent = 'No notes yet. Select New note to create one.';
+      elements.notesList.appendChild(empty);
       return;
     }
 
@@ -226,6 +253,7 @@
       const card = document.createElement('div');
       card.className = `note-card ${note.object_id === state.activeNoteId ? 'active' : ''}`;
       card.setAttribute('role', 'option');
+      card.setAttribute('tabindex', '0');
       card.setAttribute('aria-selected', note.object_id === state.activeNoteId ? 'true' : 'false');
 
       const title = document.createElement('div');
@@ -245,7 +273,7 @@
 
       const badge = document.createElement('span');
       badge.className = `badge ${note.status === 'conflicted' ? 'text-warning' : 'text-success'}`;
-      badge.textContent = note.status === 'conflicted' ? 'Conflicted' : 'Verified';
+      badge.textContent = note.status === 'conflicted' ? 'Conflicted' : 'Active';
 
       footer.appendChild(timeSpan);
       footer.appendChild(badge);
@@ -260,10 +288,9 @@
   }
 
   function updateTotalCount() {
-    elements.totalNotesCount.textContent = state.notes.length;
+    elements.totalNotesCount.textContent = String(state.notes.length);
   }
 
-  // Select and View Active Note
   function selectNote(noteId) {
     state.activeNoteId = noteId;
     const note = state.notes.find(n => n.object_id === noteId);
@@ -272,73 +299,83 @@
     elements.noteTitleInput.value = note.title || '';
     elements.noteBodyTextarea.value = note.body_md || '';
     elements.noteTagsInput.value = (note.tags || []).join(', ');
-    elements.markdownPreview.innerHTML = renderMarkdown(note.body_md || '');
-    elements.noteStatusBadge.textContent = note.status === 'conflicted' ? 'Conflicted (Action Required)' : 'Verified-Final';
+    renderMarkdownToElement(elements.markdownPreview, note.body_md || '');
+    elements.noteStatusBadge.textContent = note.status === 'conflicted' ? 'Conflicted' : (state.verificationStats.vault_mounted ? 'Vault encrypted' : 'Session note');
     elements.noteStatusBadge.className = `badge ${note.status === 'conflicted' ? 'text-warning' : 'text-success'}`;
     elements.noteTimestamp.textContent = `Updated ${new Date(note.updated_at).toLocaleString()}`;
 
-    // Render attachments
     renderAttachments(note.attachments || []);
-
-    // Update active highlight in list
     renderNotesList();
 
-    // If conflicted, prompt conflict modal
     if (note.status === 'conflicted') {
       openConflictModal(note);
     }
   }
 
   function renderAttachments(attachments) {
-    elements.attachmentsList.innerHTML = '';
+    elements.attachmentsList.replaceChildren();
     if (attachments.length === 0) {
-      elements.attachmentsList.innerHTML = '<span style="color: var(--text-muted); font-size: 12px;">No attachments</span>';
+      const empty = document.createElement('span');
+      empty.className = 'attachments-empty';
+      empty.textContent = 'No attachments';
+      elements.attachmentsList.appendChild(empty);
       return;
     }
 
     attachments.forEach(att => {
       const chip = document.createElement('div');
       chip.className = 'attachment-chip';
-      const sizeMb = (att.total_size / (1024 * 1024)).toFixed(2);
-      chip.innerHTML = `
-        <span class="mono">📎 ${att.filename}</span>
-        <span class="badge">${sizeMb} MiB (${att.chunk_hashes.length} chunks)</span>
-        <span class="badge badge-verified">AEAD OK</span>
-      `;
+
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'mono';
+      nameSpan.textContent = att.filename || 'attachment';
+
+      const sizeMb = ((att.total_size || 0) / (1024 * 1024)).toFixed(2);
+      const chunksCount = Array.isArray(att.chunk_hashes) ? att.chunk_hashes.length : 0;
+      const metaSpan = document.createElement('span');
+      metaSpan.className = 'badge';
+      metaSpan.textContent = `${sizeMb} MiB (${chunksCount} chunks)`;
+
+      const aeadSpan = document.createElement('span');
+      aeadSpan.className = 'badge badge-verified';
+      aeadSpan.textContent = 'AEAD OK';
+
+      chip.appendChild(nameSpan);
+      chip.appendChild(metaSpan);
+      chip.appendChild(aeadSpan);
       elements.attachmentsList.appendChild(chip);
     });
   }
 
-  // Render Verification Panel Stats
   function renderVerificationStats() {
     const s = state.verificationStats;
-    elements.statVerifiedFinal.textContent = s.verifiedFinalCount;
-    elements.statProvisional.textContent = s.provisionalCount;
-    elements.verifyCheckpointEpoch.textContent = `#${s.lastCheckpointEpoch}`;
-    elements.verifyCheckpointSize.textContent = `${s.lastCheckpointSize} leaves`;
-    elements.verifyCheckpointRoot.textContent = s.lastCheckpointRoot;
-    elements.verifyOtsStatus.textContent = s.otsStatus;
-    elements.verifySelfStatus.textContent = s.selfVerifyStatus;
+    elements.statVerifiedFinal.textContent = String(s.verified_final_count);
+    elements.statProvisional.textContent = String(s.provisional_count);
+    elements.verifyCheckpointEpoch.textContent = `#${s.last_checkpoint_epoch}`;
+    elements.verifyCheckpointSize.textContent = `${s.last_checkpoint_size} leaves`;
+    elements.verifyCheckpointRoot.textContent = s.last_checkpoint_root;
+    elements.verifyOtsStatus.textContent = s.ots_status;
+    elements.verifySelfStatus.textContent = s.self_verify_status;
 
-    if (s.provisionalCount > 0) {
-      elements.badgeStatusText.textContent = `${s.provisionalCount} Provisional`;
+    elements.vaultModeLabel.textContent = s.vault_mounted ? 'Vault Mounted' : 'Standby';
+    if (s.provisional_count > 0) {
+      elements.badgeStatusText.textContent = `${s.provisional_count} Provisional`;
+    } else if (s.vault_mounted) {
+      elements.badgeStatusText.textContent = 'Vault Verified';
     } else {
-      elements.badgeStatusText.textContent = 'Log Verified';
+      elements.badgeStatusText.textContent = 'Verification';
     }
   }
 
-  // Live Markdown Preview Sync
   elements.noteBodyTextarea.addEventListener('input', () => {
-    elements.markdownPreview.innerHTML = renderMarkdown(elements.noteBodyTextarea.value);
+    renderMarkdownToElement(elements.markdownPreview, elements.noteBodyTextarea.value);
   });
 
-  // Search input filter
   elements.searchInput.addEventListener('input', (e) => {
     state.searchQuery = e.target.value;
     renderNotesList();
   });
 
-  // Filter chips
   elements.btnFilterActive.addEventListener('click', () => {
     state.filter = 'active';
     updateFilterChips();
@@ -361,7 +398,6 @@
     elements.btnFilterTrashed.classList.toggle('active', state.filter === 'trashed');
   }
 
-  // Save Note Action
   elements.btnSaveNote.addEventListener('click', async () => {
     if (!state.activeNoteId) return;
     const note = state.notes.find(n => n.object_id === state.activeNoteId);
@@ -381,49 +417,45 @@
           tags: note.tags
         })
       });
+      loadVerificationStats();
+      elements.noteTimestamp.textContent = `Saved ${new Date(note.updated_at).toLocaleTimeString()}`;
     } catch (err) {
-      console.warn('Saved in local memory:', err.message);
+      elements.noteTimestamp.textContent = `Save failed: ${err.message}`;
     }
 
     renderNotesList();
-    elements.noteTimestamp.textContent = `Updated just now`;
   });
 
-  // Create New Note
   elements.btnNewNote.addEventListener('click', async () => {
-    const newId = '1000' + Math.random().toString(16).substring(2, 14) + '000000000000';
-    const newNote = {
-      object_id: newId,
-      title: 'New Untitled Note',
-      body_md: '',
-      tags: [],
-      status: 'active',
-      updated_at: Date.now(),
-      attachments: []
-    };
-
     try {
       const res = await api('/api/notes', {
         method: 'POST',
         body: JSON.stringify({
-          title: newNote.title,
-          body_md: newNote.body_md,
-          tags: newNote.tags
+          title: 'Untitled Note',
+          body_md: '',
+          tags: []
         })
       });
-      if (res.object_id) newNote.object_id = res.object_id;
+      const newNote = {
+        object_id: res.object_id,
+        title: 'Untitled Note',
+        body_md: '',
+        tags: [],
+        status: 'active',
+        updated_at: Date.now(),
+        attachments: []
+      };
+      state.notes.unshift(newNote);
+      renderNotesList();
+      updateTotalCount();
+      selectNote(newNote.object_id);
+      loadVerificationStats();
+      elements.noteTitleInput.focus();
     } catch (err) {
-      console.warn('Created note locally:', err.message);
+      elements.noteTimestamp.textContent = `Create failed: ${err.message}`;
     }
-
-    state.notes.unshift(newNote);
-    renderNotesList();
-    updateTotalCount();
-    selectNote(newNote.object_id);
-    elements.noteTitleInput.focus();
   });
 
-  // Delete Note
   elements.btnDeleteNote.addEventListener('click', async () => {
     if (!state.activeNoteId) return;
     const note = state.notes.find(n => n.object_id === state.activeNoteId);
@@ -433,8 +465,9 @@
       note.status = 'trashed';
       try {
         await api(`/api/notes/${state.activeNoteId}`, { method: 'DELETE' });
+        loadVerificationStats();
       } catch (err) {
-        console.warn('Deleted locally:', err.message);
+        elements.noteTimestamp.textContent = `Delete failed: ${err.message}`;
       }
       renderNotesList();
       const remaining = state.notes.filter(n => n.status === state.filter);
@@ -444,7 +477,6 @@
     }
   });
 
-  // Modals & Drawers Handling
   elements.btnVerificationPanel.addEventListener('click', () => {
     loadVerificationStats();
     elements.verificationDrawer.classList.add('open');
@@ -467,11 +499,10 @@
       a.click();
       URL.revokeObjectURL(url);
     } catch (err) {
-      alert('Evidence export generated. (Offline mode package ready).');
+      elements.verifySelfStatus.textContent = `Export failed: ${err.message}`;
     }
   });
 
-  // AI Modal & Consent Boundary
   elements.btnAiAssistant.addEventListener('click', () => {
     elements.aiModal.classList.add('open');
     elements.aiModal.setAttribute('aria-hidden', 'false');
@@ -493,7 +524,7 @@
     if (!prompt) return;
 
     elements.btnSubmitAi.disabled = true;
-    elements.btnSubmitAi.textContent = 'Processing Locally...';
+    elements.btnSubmitAi.textContent = 'Processing locally…';
 
     try {
       const res = await api('/api/ai/complete', {
@@ -505,32 +536,47 @@
         })
       });
 
-      elements.aiResultBox.style.display = 'block';
-      elements.aiResponseText.textContent = res.completion || 'Local completion generated.';
+      elements.aiResultBox.classList.remove('is-hidden');
+      elements.aiResponseText.textContent = res.completion || '';
 
-      // Add receipt to list
+      const emptyNote = elements.aiReceiptsList.querySelector('.empty-receipts-note');
+      if (emptyNote) emptyNote.remove();
+
       const receiptItem = document.createElement('div');
       receiptItem.className = 'receipt-item';
-      receiptItem.innerHTML = `
-        <span class="receipt-time">Just now</span>
-        <span class="receipt-dest mono">127.0.0.1:11434</span>
-        <span class="receipt-hash mono">SHA-256: ${res.receipt_hash || '7f83b165...'}</span>
-        <span class="badge badge-success">Local Verified</span>
-      `;
+
+      const timeEl = document.createElement('span');
+      timeEl.textContent = new Date().toLocaleTimeString();
+
+      const destEl = document.createElement('span');
+      destEl.className = 'mono';
+      destEl.textContent = '127.0.0.1:11434';
+
+      const hashEl = document.createElement('span');
+      hashEl.className = 'mono';
+      hashEl.textContent = `SHA-256: ${(res.receipt_hash || '').slice(0, 12)}…`;
+
+      const badgeEl = document.createElement('span');
+      badgeEl.className = 'badge badge-verified';
+      badgeEl.textContent = 'Logged';
+
+      receiptItem.appendChild(timeEl);
+      receiptItem.appendChild(destEl);
+      receiptItem.appendChild(hashEl);
+      receiptItem.appendChild(badgeEl);
       elements.aiReceiptsList.prepend(receiptItem);
     } catch (err) {
-      elements.aiResultBox.style.display = 'block';
+      elements.aiResultBox.classList.remove('is-hidden');
       elements.aiResponseText.textContent = `AI Boundary Error: ${err.message}`;
     } finally {
       elements.btnSubmitAi.disabled = !elements.aiConsentCheckbox.checked;
-      elements.btnSubmitAi.textContent = 'Execute Local Inference';
+      elements.btnSubmitAi.textContent = 'Execute local inference';
     }
   });
 
-  // Conflict Resolution Modal
   function openConflictModal(note) {
-    elements.conflictContentA.textContent = note.body_md || 'Version A content';
-    elements.conflictContentB.textContent = 'Simulated concurrent version B authored on secondary device.';
+    elements.conflictContentA.textContent = note.body_md || '';
+    elements.conflictContentB.textContent = note.conflict_body || 'Concurrent sibling update';
     elements.conflictModal.classList.add('open');
     elements.conflictModal.setAttribute('aria-hidden', 'false');
   }
@@ -559,7 +605,6 @@
     selectNote(note.object_id);
   }
 
-  // Keyboard Navigation & Shortcuts
   window.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey) {
       if (e.key === 'n') {
@@ -578,8 +623,6 @@
     }
   });
 
-  // Initialize
-  loadNotes();
   loadVerificationStats();
-
+  loadNotes();
 })();
